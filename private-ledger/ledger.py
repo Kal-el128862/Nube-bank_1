@@ -11,8 +11,8 @@ from datetime import date, timedelta
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-HOST = os.environ.get("LEDGER_HOST", "127.0.0.1")
-PORT = int(os.environ.get("LEDGER_PORT", "5001"))
+HOST = os.environ.get("LEDGER_HOST", "0.0.0.0")
+PORT = int(os.environ.get("LEDGER_PORT", os.environ.get("PORT", "5001")))
 TOKEN = os.environ.get("LEDGER_TOKEN", "")
 
 HOY = date.today()
@@ -84,3 +84,5 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     print(f"Libro mayor escuchando en http://{HOST}:{PORT}")
     HTTPServer((HOST, PORT), Handler).serve_forever()
+
+
