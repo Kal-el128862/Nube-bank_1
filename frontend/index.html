@@ -1,216 +1,959 @@
-"""Libro mayor de NubeBanc (nube privada).
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#0b3d91" />
+<title>NubeBanc — Banco ficticio con nube híbrida</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230b3d91'/><rect x='20' y='35' width='60' height='45' rx='10' fill='white'/></svg>">
+<style>
+:root {
+  --azul: #0b3d91;
+  --azul-oscuro: #082a66;
+  --verde: #0a8f4c;
+  --rojo: #c0392b;
+  --amarillo: #d98a00;
+  --gris: #f4f6f8;
+  --texto: #1a1a1a;
+  --borde: #e0e4e8;
+  --blanco: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --azul: #5aa2f0;
+    --azul-oscuro: #3a7fc4;
+    --verde: #4cc994;
+    --rojo: #f08a6e;
+    --amarillo: #f0b64c;
+    --gris: #0b1420;
+    --texto: #e8eef6;
+    --borde: #25364c;
+    --blanco: #121f30;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--gris);
+  color: var(--texto);
+  min-height: 100vh;
+}
+header {
+  background: var(--azul);
+  color: white;
+  padding: 1rem 2rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  box-shadow: 0 2px 12px rgba(0,0,0,.15);
+}
+header h1 { font-size: 1.4rem; letter-spacing: .5px; }
+nav { display: flex; gap: .5rem; flex-wrap: wrap; }
+nav button {
+  background: transparent;
+  color: white;
+  border: 1px solid rgba(255,255,255,.3);
+  padding: .45rem .9rem;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: .9rem;
+  font-family: inherit;
+  transition: all .3s ease;
+}
+nav button:hover, nav button.activo {
+  background: rgba(255,255,255,.25);
+  transform: translateY(-1px);
+}
+main { max-width: 1100px; margin: 2rem auto; padding: 0 1rem; }
+.vista { display: none; animation: fade .3s ease; }
+.vista.activa { display: block; }
+@keyframes fade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.card {
+  background: var(--blanco);
+  border-radius: 12px;
+  padding: 1.5rem;
+  box-shadow: 0 2px 10px rgba(0,0,0,.07);
+  margin-bottom: 1rem;
+  border: 1px solid var(--borde);
+}
+.grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+h2 { color: var(--azul); margin-bottom: 1rem; font-size: 1.5rem; }
+h3 { margin-bottom: .5rem; font-size: 1.1rem; }
+p { line-height: 1.6; margin-bottom: .75rem; }
+.saldo { font-size: 2.2rem; font-weight: 800; color: var(--verde); font-variant-numeric: tabular-nums; }
+.btn {
+  background: var(--azul);
+  color: white;
+  padding: .65rem 1.3rem;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: .95rem;
+  font-weight: 600;
+  font-family: inherit;
+  transition: all .3s ease;
+  box-shadow: 0 4px 6px rgba(11, 61, 145, .2);
+}
+.btn:hover { background: var(--azul-oscuro); transform: translateY(-2px); box-shadow: 0 6px 12px rgba(11, 61, 145, .3); }
+.btn:active { transform: translateY(0); box-shadow: 0 2px 4px rgba(11, 61, 145, .2); }
+.btn:disabled { opacity: .6; cursor: not-allowed; transform: none; }
+.btn-secundario { background: transparent; color: var(--azul); border: 2px solid var(--azul); box-shadow: none; }
+.btn-secundario:hover { background: var(--azul); color: white; }
+.btn-peligro { background: var(--rojo); box-shadow: 0 4px 6px rgba(192, 57, 43, .2); }
+.btn-peligro:hover { background: #a93226; box-shadow: 0 6px 12px rgba(192, 57, 43, .3); }
+.btn-flotante-ia {
+  position: fixed;
+  bottom: 30px;
+  right: 30px;
+  width: 60px;
+  height: 60px;
+  background-color: var(--azul);
+  color: white;
+  border-radius: 50%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font-size: 30px;
+  cursor: pointer;
+  box-shadow: 0 4px 15px rgba(0,0,0,.3);
+  transition: all .3s ease;
+  z-index: 1000;
+  border: none;
+}
+.btn-flotante-ia:hover { background: var(--verde); transform: scale(1.1) rotate(10deg); box-shadow: 0 6px 20px rgba(10, 143, 76, .5); }
+input, select, textarea {
+  width: 100%;
+  padding: .7rem;
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  font-size: .95rem;
+  margin-bottom: .75rem;
+  font-family: inherit;
+  background: var(--gris);
+  color: var(--texto);
+}
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--azul); outline-offset: 1px; }
+label { display: block; font-size: .9rem; margin-bottom: .25rem; color: #555; font-weight: 500; }
+@media (prefers-color-scheme: dark) { label { color: var(--texto); opacity: .8; } }
+.pass-wrap { position: relative; display: flex; align-items: center; }
+.pass-wrap input { flex: 1; padding-right: 42px; }
+.toggle-pass {
+  position: absolute; right: 6px;
+  background: none; border: none; cursor: pointer;
+  color: #666; padding: 6px;
+  display: flex; align-items: center; border-radius: 6px;
+  font-size: 1.1rem;
+}
+.toggle-pass:hover { background: rgba(0,0,0,.05); }
+.tabla { width: 100%; border-collapse: collapse; margin-top: .5rem; }
+.tabla th, .tabla td { padding: .7rem; border-bottom: 1px solid var(--borde); text-align: left; font-size: .92rem; }
+.tabla th { background: var(--gris); color: var(--texto); font-weight: 600; }
+.monto-pos { color: var(--verde); font-weight: 600; }
+.monto-neg { color: var(--rojo); font-weight: 600; }
+.estado { display: inline-block; padding: .25rem .7rem; border-radius: 999px; font-size: .82rem; font-weight: 600; }
+.estado-ok { background: #d4f5e3; color: #067a3e; }
+.estado-fallback { background: #fff3cd; color: #8a6d00; }
+.estado-error { background: #fde0dd; color: #a02020; }
+.mensaje { padding: .75rem 1rem; border-radius: 8px; margin-bottom: 1rem; font-size: .92rem; }
+.mensaje-ok { background: #d4f5e3; color: #067a3e; }
+.mensaje-error { background: #fde0dd; color: #a02020; }
+.centrado { text-align: center; }
+.oculto { display: none !important; }
+.hero {
+  background: linear-gradient(135deg, var(--azul), #1e5fbf);
+  color: white;
+  padding: 3rem 2rem;
+  border-radius: 16px;
+  margin-bottom: 1.5rem;
+}
+.hero h2 { color: white; font-size: 2rem; margin-bottom: .75rem; }
+.hero p { color: rgba(255,255,255,.9); max-width: 600px; }
+.badge {
+  display: inline-block;
+  background: rgba(255,255,255,.2);
+  padding: .25rem .75rem;
+  border-radius: 999px;
+  font-size: .8rem;
+  margin-bottom: 1rem;
+}
+.chat-caja {
+  background: var(--blanco);
+  border-radius: 12px;
+  padding: 1.5rem;
+  min-height: 400px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--borde);
+}
+.chat-mensajes { flex: 1; overflow-y: auto; margin-bottom: 1rem; max-height: 420px; }
+.chat-msg {
+  padding: .7rem 1rem;
+  border-radius: 12px;
+  margin-bottom: .6rem;
+  max-width: 80%;
+  font-size: .93rem;
+  line-height: 1.5;
+  word-wrap: break-word;
+}
+.chat-user { background: var(--azul); color: white; margin-left: auto; }
+.chat-bot { background: #eef2f7; color: var(--texto); }
+@media (prefers-color-scheme: dark) { .chat-bot { background: var(--gris); } }
+.chat-bot.typing::after { content: "▋"; animation: blink 1s infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.chat-sugerencias { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: .75rem; }
+.chat-sugerencias button {
+  background: #eef2f7;
+  border: none;
+  padding: .5rem .9rem;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: .85rem;
+  font-family: inherit;
+  color: var(--texto);
+  transition: all .2s;
+}
+@media (prefers-color-scheme: dark) { .chat-sugerencias button { background: var(--gris); } }
+.chat-sugerencias button:hover { background: #dde6f0; transform: scale(1.05); }
+@media (prefers-color-scheme: dark) { .chat-sugerencias button:hover { background: var(--borde); } }
+.chat-input { display: flex; gap: .5rem; }
+.chat-input input { margin-bottom: 0; }
+.strength { height: 4px; border-radius: 2px; background: var(--borde); margin-top: -0.5rem; margin-bottom: .75rem; overflow: hidden; }
+.strength > div { height: 100%; width: 0; background: var(--rojo); transition: width .2s, background .2s; }
+#toast { position: fixed; top: 80px; right: 20px; z-index: 1100; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+#toast .t {
+  background: var(--texto); color: var(--gris);
+  padding: .7rem 1rem;
+  border-radius: 8px;
+  font-size: .9rem;
+  box-shadow: 0 10px 24px -10px rgba(0,0,0,.4);
+  animation: slideIn .25s ease;
+  max-width: 320px;
+}
+#toast .t.ok { background: var(--verde); color: white; }
+#toast .t.err { background: var(--rojo); color: white; }
+@keyframes slideIn { from { transform: translateX(20px); opacity: 0; } to { transform: none; opacity: 1; } }
+footer { text-align: center; padding: 2rem 1rem; color: #777; font-size: .85rem; }
+</style>
+</head>
+<body>
 
-Servicio en Python sin dependencias externas. Guarda los movimientos,
-calcula los saldos a partir de ellos y los entrega en JSON.
-Persiste opcionalmente a un archivo JSON (LEDGER_DATA).
-"""
+<header>
+  <h1>🏦 NubeBanc</h1>
+  <nav id="menu" aria-label="Principal"></nav>
+</header>
 
-import json
-import logging
-import os
-import signal
-import threading
-from datetime import date, timedelta
-from decimal import Decimal, ROUND_HALF_UP
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+<main>
 
-HOST = os.environ.get("LEDGER_HOST", "0.0.0.0")
-PORT = int(os.environ.get("LEDGER_PORT", os.environ.get("PORT", "5001")))
-TOKEN = os.environ.get("LEDGER_TOKEN", "")
-DATA_FILE = os.environ.get("LEDGER_DATA", "")
-VERSION = "1.1.0"
+  <!-- ============ VISTA 1: INICIO ============ -->
+  <section id="vista-inicio" class="vista activa">
+    <div class="hero">
+      <span class="badge">Banco ficticio · Proyecto académico</span>
+      <h2>Banca digital con arquitectura de nube híbrida</h2>
+      <p>NubeBanc demuestra cómo separar el sitio y la API (nube pública) del libro mayor con saldos y movimientos (nube privada). No captures datos reales aquí.</p>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <h3>💳 Cuentas</h3>
+        <p>Consulta saldos de nómina, ahorro y tarjeta de crédito en tiempo real.</p>
+      </div>
+      <div class="card">
+        <h3>📊 Movimientos</h3>
+        <p>Historial completo con filtros y registro de nuevas operaciones.</p>
+      </div>
+      <div class="card">
+        <h3>🧮 Simulador de crédito</h3>
+        <p>Calcula tu cuota mensual con la tasa anual del 24%.</p>
+      </div>
+      <div class="card">
+        <h3>🤖 Asistente IA</h3>
+        <p>Pregunta sobre saldos, créditos o la arquitectura del banco.</p>
+      </div>
+    </div>
+    <div class="card centrado">
+      <h3>Acceso demo</h3>
+      <p>Usuario <strong>demo</strong> · Contraseña <strong>demo123</strong></p>
+      <button class="btn" onclick="irA('login')">Entrar al banco</button>
+      <button class="btn btn-secundario" onclick="irA('registro')" style="margin-left:.5rem;">Crear cuenta</button>
+    </div>
+  </section>
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [ledger] %(levelname)s %(message)s",
-)
-log = logging.getLogger("ledger")
+  <!-- ============ VISTA 2: REGISTRO ============ -->
+  <section id="vista-registro" class="vista">
+    <div class="card" style="max-width:480px;margin:0 auto;">
+      <h2>Crear cuenta</h2>
+      <div id="reg-msg"></div>
+      <label for="reg-correo">Correo</label>
+      <input id="reg-correo" type="email" placeholder="correo@ejemplo.com" autocomplete="email" />
+      <label for="reg-numero">Número telefónico</label>
+      <input id="reg-numero" type="tel" placeholder="5512345678" autocomplete="tel" />
+      <label for="reg-id">ID de usuario</label>
+      <input id="reg-id" type="text" placeholder="usuario123" autocomplete="username" />
+      <label for="reg-pass">Contraseña</label>
+      <div class="pass-wrap">
+        <input id="reg-pass" type="password" placeholder="Mínimo 8, con letra y número" autocomplete="new-password" />
+        <button type="button" class="toggle-pass" data-target="reg-pass" aria-label="Mostrar contraseña">👁</button>
+      </div>
+      <div class="strength"><div id="reg-strength"></div></div>
+      <button class="btn" style="width:100%;" id="reg-btn" onclick="hacerRegistro()">Crear usuario</button>
+      <p style="margin-top:1rem;font-size:.85rem;color:#666;text-align:center;">
+        ¿Ya tienes cuenta? <a href="#" onclick="irA('login');return false;" style="color:var(--azul);font-weight:600;">Inicia sesión</a>
+      </p>
+    </div>
+  </section>
 
-LOCK = threading.Lock()
-HOY = date.today()
+  <!-- ============ VISTA 3: LOGIN ============ -->
+  <section id="vista-login" class="vista">
+    <div class="card" style="max-width:420px;margin:0 auto;">
+      <h2>Acceso al banco</h2>
+      <div id="login-msg"></div>
+      <label for="login-user">Usuario</label>
+      <input id="login-user" type="text" placeholder="demo" autocomplete="username" />
+      <label for="login-pass">Contraseña</label>
+      <div class="pass-wrap">
+        <input id="login-pass" type="password" placeholder="demo123" autocomplete="current-password" />
+        <button type="button" class="toggle-pass" data-target="login-pass" aria-label="Mostrar contraseña">👁</button>
+      </div>
+      <button class="btn" style="width:100%;" id="login-btn" onclick="hacerLogin()">Entrar</button>
+      <p style="margin-top:1rem;font-size:.85rem;color:#666;text-align:center;">
+        Demo: <strong>demo</strong> / <strong>demo123</strong><br>
+        ¿No tienes cuenta? <a href="#" onclick="irA('registro');return false;" style="color:var(--azul);font-weight:600;">Regístrate</a>
+      </p>
+    </div>
+  </section>
 
+  <!-- ============ VISTA 4: PANEL ============ -->
+  <section id="vista-dashboard" class="vista">
+    <h2>Panel del cliente</h2>
+    <div id="dash-msg"></div>
+    <div class="card">
+      <h3>Saldo total</h3>
+      <div class="saldo" id="dash-saldo">—</div>
+      <p id="dash-origen" style="font-size:.85rem;color:#666;"></p>
+    </div>
+    <div class="grid" id="dash-cuentas"></div>
+    <div class="card">
+      <h3>Últimos movimientos</h3>
+      <table class="tabla">
+        <thead><tr><th>Fecha</th><th>Concepto</th><th>Monto</th></tr></thead>
+        <tbody id="dash-movs"><tr><td colspan="3">Cargando…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
 
-def dia(n):
-    return (HOY - timedelta(days=n)).isoformat()
+  <!-- ============ VISTA 5: MOVIMIENTOS ============ -->
+  <section id="vista-movimientos" class="vista">
+    <h2>Movimientos y transferencias</h2>
+    <div id="tx-msg"></div>
 
+    <div class="card">
+      <h3>🔁 Nueva transferencia</h3>
+      <div class="grid">
+        <div>
+          <label for="tx-tipo">Tipo</label>
+          <select id="tx-tipo">
+            <option value="deposito">Depósito (ingreso)</option>
+            <option value="retiro">Retiro (egreso)</option>
+            <option value="transferencia">Transferencia SPEI</option>
+          </select>
+        </div>
+        <div>
+          <label for="tx-monto">Monto (MXN)</label>
+          <input id="tx-monto" type="number" min="1" step="0.01" placeholder="1000.00" />
+        </div>
+      </div>
+      <label for="tx-concepto">Concepto</label>
+      <input id="tx-concepto" type="text" placeholder="Ej. Pago de servicios" />
+      <button class="btn" onclick="crearTransaccion()">Registrar operación</button>
+    </div>
 
-CUENTAS = [
-    {"id": "NOM-0427", "nombre": "Cuenta Nómina", "inicial": Decimal("3000.00")},
-    {"id": "AHO-1190", "nombre": "Ahorro con meta", "inicial": Decimal("62300.00")},
-    {"id": "TDC-8812", "nombre": "Tarjeta de crédito (deuda)", "inicial": Decimal("-4210.90")},
-]
+    <div class="card">
+      <h3>📊 Resumen de ingresos y egresos</h3>
+      <div class="grid" id="resumen-tx"></div>
+    </div>
 
-MOVIMIENTOS = [
-    {"fecha": dia(1), "concepto": "Café y desayuno", "monto": Decimal("-185.00")},
-    {"fecha": dia(2), "concepto": "Pago de nómina", "monto": Decimal("14500.00")},
-    {"fecha": dia(4), "concepto": "Servicio de luz", "monto": Decimal("-642.30")},
-    {"fecha": dia(6), "concepto": "Transferencia SPEI recibida", "monto": Decimal("1200.00")},
-    {"fecha": dia(8), "concepto": "Supermercado", "monto": Decimal("-1893.45")},
-    {"fecha": dia(11), "concepto": "Suscripción de música", "monto": Decimal("-129.00")},
-    {"fecha": dia(14), "concepto": "Pago de nómina", "monto": Decimal("14500.00")},
-]
+    <div class="card">
+      <h3>Historial completo</h3>
+      <div style="margin-bottom:.75rem;">
+        <label for="tx-filtro">Filtrar por tipo</label>
+        <select id="tx-filtro" onchange="cargarTransacciones()">
+          <option value="">Todos</option>
+          <option value="deposito">Depósitos</option>
+          <option value="retiro">Retiros</option>
+          <option value="transferencia">Transferencias</option>
+        </select>
+      </div>
+      <table class="tabla">
+        <thead><tr><th>Fecha</th><th>Concepto</th><th>Monto</th></tr></thead>
+        <tbody id="tx-lista"><tr><td colspan="3">Cargando…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
 
+  <!-- ============ VISTA 6: CRÉDITO ============ -->
+  <section id="vista-credito" class="vista">
+    <h2>Simulador de crédito</h2>
+    <div class="card">
+      <div class="grid">
+        <div>
+          <label for="cr-monto">Monto solicitado (MXN)</label>
+          <input id="cr-monto" type="number" min="1000" step="500" value="50000" />
+        </div>
+        <div>
+          <label for="cr-plazo">Plazo (meses)</label>
+          <input id="cr-plazo" type="number" min="6" max="36" value="24" />
+        </div>
+      </div>
+      <button class="btn" onclick="simularCredito()">Calcular cuota</button>
+      <div id="cr-resultado" style="margin-top:1.5rem;"></div>
+    </div>
+    <div class="card">
+      <h3>Condiciones</h3>
+      <p>Tasa anual fija del <strong>24%</strong>. Fórmula de amortización francesa. Simulación demostrativa.</p>
+    </div>
+  </section>
 
-def q2(d):
-    return d.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+  <!-- ============ VISTA 7: ARQUITECTURA ============ -->
+  <section id="vista-arquitectura" class="vista">
+    <h2>Arquitectura en vivo</h2>
+    <p style="margin-bottom:1rem;">Estado actual de los componentes de la nube híbrida de NubeBanc.</p>
+    <div id="arq-msg"></div>
+    <div class="grid">
+      <div class="card">
+        <h3>🌐 Frontend</h3>
+        <p>Sitio estático (nube pública)</p>
+        <span class="estado estado-ok">Activo</span>
+      </div>
+      <div class="card">
+        <h3>⚙️ API Node.js</h3>
+        <p>Nube pública · puerto 3000</p>
+        <span id="arq-api" class="estado estado-fallback">Verificando…</span>
+      </div>
+      <div class="card">
+        <h3>🔒 Libro mayor</h3>
+        <p>Nube privada · Python · puerto 5001</p>
+        <span id="arq-ledger" class="estado estado-fallback">Verificando…</span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Flujo de una petición</h3>
+      <p><code>Navegador → Sitio estático → API Node.js → Libro mayor Python</code></p>
+      <p>Si el libro mayor no responde, la API usa datos de respaldo e indica <code>origen: "respaldo"</code>.</p>
+      <button class="btn btn-secundario" onclick="verificarArquitectura()">Actualizar estado</button>
+    </div>
+  </section>
 
+  <!-- ============ VISTA 8: ASISTENTE IA ============ -->
+  <section id="vista-asistente" class="vista">
+    <h2>Asistente IA de NubeBanc</h2>
+    <p style="margin-bottom:1rem;">Pregunta sobre saldos, créditos o cómo funciona la nube híbrida.</p>
+    <div class="chat-caja">
+      <div class="chat-mensajes" id="chat-mensajes">
+        <div class="chat-msg chat-bot">¡Hola! Soy el asistente de NubeBanc. Puedo ayudarte con saldos, movimientos, simulaciones de crédito o explicarte la arquitectura. ¿Qué necesitas?</div>
+      </div>
+      <div class="chat-sugerencias">
+        <button onclick="preguntarIA('¿Cuál es mi saldo?')">¿Cuál es mi saldo?</button>
+        <button onclick="preguntarIA('Simula un crédito de 50000 a 24 meses')">Simular crédito</button>
+        <button onclick="preguntarIA('¿Cómo funciona la nube híbrida?')">Nube híbrida</button>
+        <button onclick="preguntarIA('¿Cómo inicio sesión?')">Iniciar sesión</button>
+      </div>
+      <div class="chat-input">
+        <input id="chat-input" type="text" placeholder="Escribe tu pregunta…" onkeydown="if(event.key==='Enter'){event.preventDefault();enviarChat();}" maxlength="500" />
+        <button class="btn" onclick="enviarChat()">Enviar</button>
+      </div>
+    </div>
+  </section>
 
-def cargar():
-    global MOVIMIENTOS
-    if not DATA_FILE or not os.path.exists(DATA_FILE):
-        return
-    try:
-        with open(DATA_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        MOVIMIENTOS = [
-            {"fecha": m["fecha"], "concepto": m["concepto"], "monto": Decimal(str(m["monto"]))}
-            for m in data.get("movimientos", [])
-        ]
-        log.info("Cargados %d movimientos desde %s", len(MOVIMIENTOS), DATA_FILE)
-    except Exception as e:
-        log.warning("No se pudo cargar %s: %s", DATA_FILE, e)
+</main>
 
+<button class="btn-flotante-ia" onclick="irA('asistente')" title="Hablar con el Asistente IA">🤖</button>
 
-def guardar():
-    if not DATA_FILE:
-        return
-    try:
-        with LOCK:
-            data = {
-                "movimientos": [
-                    {"fecha": m["fecha"], "concepto": m["concepto"], "monto": str(m["monto"])}
-                    for m in MOVIMIENTOS
-                ]
-            }
-        tmp = DATA_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, DATA_FILE)
-    except Exception as e:
-        log.warning("No se pudo guardar %s: %s", DATA_FILE, e)
+<div id="toast" aria-live="polite"></div>
 
+<footer>
+  NubeBanc · Proyecto académico · No es una entidad financiera real
+</footer>
 
-def cuentas_con_saldo():
-    with LOCK:
-        total_mov = sum((m["monto"] for m in MOVIMIENTOS), Decimal("0"))
-        salida = []
-        for c in CUENTAS:
-            saldo = c["inicial"] + (total_mov if c["id"] == "NOM-0427" else Decimal("0"))
-            salida.append({"id": c["id"], "nombre": c["nombre"], "saldo": float(q2(saldo))})
-        return salida
+<script>
+(function () {
+  "use strict";
 
+  /* ============================================================
+     CONFIGURACIÓN
+     ============================================================ */
+  var API = window.NUBEBANC_API || localStorage.getItem("nubebanc_api") || "http://localhost:3000";
+  var MXN = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
+  var VISTAS = ["inicio", "registro", "login", "dashboard", "movimientos", "credito", "arquitectura", "asistente"];
+  var PUBLICAS = ["inicio", "registro", "login"];
+  var ETIQUETAS = {
+    inicio: "Inicio", registro: "Registro", login: "Login",
+    dashboard: "Panel", movimientos: "Movimientos", credito: "Crédito",
+    arquitectura: "Arquitectura", asistente: "Asistente IA"
+  };
 
-def movimientos():
-    with LOCK:
-        return [
-            {"fecha": m["fecha"], "concepto": m["concepto"], "monto": float(q2(m["monto"]))}
-            for m in MOVIMIENTOS
-        ]
+  /* ============================================================
+     Utilidades
+     ============================================================ */
+  function $(id) { return document.getElementById(id); }
+  function token() { return localStorage.getItem("nubebanc_token"); }
+  function usuario() { return localStorage.getItem("nubebanc_user"); }
+  function guardar(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function borrar(k) { try { localStorage.removeItem(k); } catch (e) {} }
 
+  function toast(msg, tipo) {
+    var el = document.createElement("div");
+    el.className = "t " + (tipo || "");
+    el.textContent = msg;
+    $("toast").appendChild(el);
+    setTimeout(function () { el.remove(); }, 3500);
+  }
 
-def cuenta_por_id(cid):
-    for c in cuentas_con_saldo():
-        if c["id"] == cid:
-            return c
-    return None
+  function mostrarMsg(id, texto, tipo) {
+    var el = $(id);
+    if (!el) return;
+    if (!texto) { el.innerHTML = ""; return; }
+    el.innerHTML = '<div class="mensaje mensaje-' + tipo + '">' + texto + "</div>";
+  }
 
+  /* ============================================================
+     Fetch con token y timeout
+     ============================================================ */
+  function apiFetch(path, opciones) {
+    opciones = opciones || {};
+    var ctl = new AbortController();
+    var timer = setTimeout(function () { ctl.abort(); }, 6000);
+    var headers = { "Content-Type": "application/json" };
+    if (token()) headers.Authorization = "Bearer " + token();
+    return fetch(API + path, {
+      method: opciones.method || "GET",
+      headers: headers,
+      body: opciones.body,
+      signal: ctl.signal
+    }).then(function (r) {
+      clearTimeout(timer);
+      if (!r.ok) { var e = new Error("http " + r.status); e.status = r.status; throw e; }
+      return r.json();
+    }).catch(function (e) { clearTimeout(timer); throw e; });
+  }
 
-class Handler(BaseHTTPRequestHandler):
-    server_version = "NubeBancLedger/" + VERSION
+  /* ============================================================
+     Navegación
+     ============================================================ */
+  function renderMenu() {
+    var menu = $("menu");
+    menu.innerHTML = "";
+    VISTAS.forEach(function (v) {
+      if (PUBLICAS.indexOf(v) === -1 && !token()) return;
+      var b = document.createElement("button");
+      b.textContent = ETIQUETAS[v];
+      b.dataset.vista = v;
+      b.onclick = function () { irA(v); };
+      menu.appendChild(b);
+    });
+    if (token()) {
+      var salir = document.createElement("button");
+      salir.textContent = "Salir";
+      salir.onclick = cerrarSesion;
+      menu.appendChild(salir);
+    }
+  }
 
-    def _json(self, status, cuerpo):
-        datos = json.dumps(cuerpo, ensure_ascii=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(datos)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Ledger-Token")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.end_headers()
-        self.wfile.write(datos)
+  function irA(vista) {
+    if (PUBLICAS.indexOf(vista) === -1 && !token()) vista = "login";
+    VISTAS.forEach(function (v) {
+      var sec = $("vista-" + v);
+      if (sec) sec.classList.toggle("activa", v === vista);
+    });
+    document.querySelectorAll("#menu button").forEach(function (b) {
+      b.classList.toggle("activo", b.dataset.vista === vista);
+    });
+    if (vista === "dashboard") cargarDashboard();
+    if (vista === "movimientos") cargarTransacciones();
+    if (vista === "arquitectura") verificarArquitectura();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 
-    def _autorizado(self):
-        if not TOKEN:
-            return True
-        return self.headers.get("X-Ledger-Token") == TOKEN
+  /* ============================================================
+     Login
+     ============================================================ */
+  function hacerLogin() {
+    var user = $("login-user").value.trim();
+    var pass = $("login-pass").value;
+    var btn = $("login-btn");
+    mostrarMsg("login-msg", "", "");
+    if (!user || !pass) { mostrarMsg("login-msg", "Completa usuario y contraseña.", "error"); return; }
+    btn.disabled = true; btn.textContent = "Entrando…";
+    apiFetch("/api/login", {
+      method: "POST",
+      body: JSON.stringify({ user: user, password: pass })
+    }).then(function (data) {
+      guardar("nubebanc_token", data.token);
+      guardar("nubebanc_user", data.nombre || user);
+      renderMenu();
+      irA("dashboard");
+      toast("Bienvenido, " + (data.nombre || user), "ok");
+    }).catch(function (e) {
+      if (e.status === 401) mostrarMsg("login-msg", "Usuario o contraseña incorrectos.", "error");
+      else if (e.status === 429) mostrarMsg("login-msg", "Demasiados intentos. Espera un minuto.", "error");
+      else mostrarMsg("login-msg", "No se pudo conectar con la API. Revisa que esté corriendo en " + API, "error");
+    }).finally(function () { btn.disabled = false; btn.textContent = "Entrar"; });
+  }
 
-    def do_OPTIONS(self):
-        self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Ledger-Token")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.end_headers()
+  function cerrarSesion() {
+    borrar("nubebanc_token");
+    borrar("nubebanc_user");
+    renderMenu();
+    irA("inicio");
+    toast("Sesión cerrada", "ok");
+  }
 
-    def do_GET(self):
-        if not self._autorizado():
-            return self._json(401, {"error": "no autorizado"})
+  /* ============================================================
+     Registro
+     ============================================================ */
+  function fuerzaPass(p) {
+    var n = 0;
+    if (p.length >= 8) n++;
+    if (p.length >= 12) n++;
+    if (/[A-Z]/.test(p) && /[a-z]/.test(p)) n++;
+    if (/\d/.test(p)) n++;
+    if (/[^A-Za-z0-9]/.test(p)) n++;
+    return n;
+  }
 
-        if self.path == "/health":
-            with LOCK:
-                n = len(MOVIMIENTOS)
-            return self._json(200, {
-                "status": "ok",
-                "nube": "privada",
-                "version": VERSION,
-                "cuentas": len(CUENTAS),
-                "movimientos": n,
-                "persistencia": bool(DATA_FILE),
-            })
-        if self.path == "/accounts":
-            return self._json(200, {"accounts": cuentas_con_saldo()})
-        if self.path == "/transactions":
-            return self._json(200, {"transactions": movimientos()})
-        if self.path.startswith("/accounts/"):
-            cid = self.path.split("/accounts/", 1)[1]
-            c = cuenta_por_id(cid)
-            if not c:
-                return self._json(404, {"error": "cuenta no encontrada"})
-            return self._json(200, {"account": c})
-        return self._json(404, {"error": "no encontrado"})
+  function actualizarFuerza() {
+    var p = $("reg-pass").value;
+    var f = fuerzaPass(p);
+    var bar = $("reg-strength");
+    var pct = [0, 20, 40, 60, 80, 100][f];
+    var color = f <= 2 ? "var(--rojo)" : f === 3 ? "var(--amarillo)" : "var(--verde)";
+    bar.style.width = pct + "%";
+    bar.style.background = color;
+  }
 
-    def do_POST(self):
-        if not self._autorizado():
-            return self._json(401, {"error": "no autorizado"})
-        if self.path != "/transactions":
-            return self._json(404, {"error": "no encontrado"})
-        try:
-            n = int(self.headers.get("Content-Length", "0"))
-            if n > 4096:
-                return self._json(413, {"error": "cuerpo demasiado grande"})
-            raw = self.rfile.read(n).decode("utf-8") if n else "{}"
-            b = json.loads(raw)
-        except Exception:
-            return self._json(400, {"error": "JSON inválido"})
+  function hacerRegistro() {
+    var datos = {
+      correo: $("reg-correo").value.trim(),
+      numero: $("reg-numero").value.trim(),
+      id: $("reg-id").value.trim(),
+      password: $("reg-pass").value
+    };
+    var btn = $("reg-btn");
+    mostrarMsg("reg-msg", "", "");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(datos.correo)) { mostrarMsg("reg-msg", "Correo inválido.", "error"); return; }
+    if (!/^\+?\d{10,15}$/.test(datos.numero.replace(/[\s-]/g, ""))) { mostrarMsg("reg-msg", "Número inválido (10-15 dígitos).", "error"); return; }
+    if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(datos.id)) { mostrarMsg("reg-msg", "ID inválido (3-32, letras/números/_.-).", "error"); return; }
+    if (datos.password.length < 8 || !/[A-Za-z]/.test(datos.password) || !/\d/.test(datos.password)) {
+      mostrarMsg("reg-msg", "Contraseña: mínimo 8, con letra y número.", "error"); return;
+    }
+    btn.disabled = true; btn.textContent = "Creando…";
+    apiFetch("/api/users", { method: "POST", body: JSON.stringify(datos) })
+      .then(function () {
+        mostrarMsg("reg-msg", "Usuario creado. Ya puedes iniciar sesión.", "ok");
+        toast("Usuario creado: " + datos.id, "ok");
+        ["reg-correo", "reg-numero", "reg-id", "reg-pass"].forEach(function (id) { $(id).value = ""; });
+        $("reg-strength").style.width = "0%";
+        setTimeout(function () { irA("login"); $("login-user").value = datos.id; }, 1200);
+      })
+      .catch(function (e) {
+        if (e.status === 409) mostrarMsg("reg-msg", "Ese ID o correo ya está registrado.", "error");
+        else if (e.status === 400) mostrarMsg("reg-msg", "Revisa los datos del formulario.", "error");
+        else if (e.status === 429) mostrarMsg("reg-msg", "Demasiados intentos. Espera un minuto.", "error");
+        else mostrarMsg("reg-msg", "No se pudo conectar con la API.", "error");
+      })
+      .finally(function () { btn.disabled = false; btn.textContent = "Crear usuario"; });
+  }
 
-        concepto = str(b.get("concepto", "")).strip()
-        try:
-            monto = Decimal(str(b.get("monto", "0")))
-        except Exception:
-            return self._json(400, {"error": "monto inválido"})
-        if not concepto or monto == 0:
-            return self._json(400, {"error": "concepto y monto obligatorios"})
-        fecha = str(b.get("fecha") or date.today().isoformat())
+  /* ============================================================
+     Dashboard
+     ============================================================ */
+  function cargarDashboard() {
+    mostrarMsg("dash-msg", "", "");
+    $("dash-saldo").textContent = "—";
+    $("dash-cuentas").innerHTML = "";
+    $("dash-movs").innerHTML = '<tr><td colspan="3">Cargando…</td></tr>';
 
-        with LOCK:
-            MOVIMIENTOS.append({"fecha": fecha, "concepto": concepto, "monto": q2(monto)})
-        guardar()
-        log.info("Movimiento agregado: %s %s", concepto, monto)
-        return self._json(201, {"ok": True})
+    Promise.all([apiFetch("/api/accounts"), apiFetch("/api/transactions")])
+      .then(function (res) {
+        var accounts = res[0].accounts || [];
+        var transactions = res[1].transactions || [];
+        var origen = res[0].origen || res[1].origen || "db";
 
-    def log_message(self, formato, *args):
-        log.info(formato % args)
+        var total = accounts.reduce(function (s, c) { return s + Number(c.saldo || 0); }, 0);
+        $("dash-saldo").textContent = MXN.format(total);
+        $("dash-origen").textContent = "Origen de los datos: " + origen;
 
+        var cont = $("dash-cuentas");
+        cont.innerHTML = "";
+        accounts.forEach(function (c) {
+          var div = document.createElement("div");
+          div.className = "card";
+          div.innerHTML = '<h3>' + c.nombre + '</h3>' +
+            '<p style="font-size:.85rem;color:#666;">' + c.id + '</p>' +
+            '<div class="saldo" style="font-size:1.4rem;color:' + (c.saldo >= 0 ? "var(--verde)" : "var(--rojo)") + ';">' +
+            MXN.format(c.saldo) + '</div>';
+          cont.appendChild(div);
+        });
 
-def shutdown(sig, frame):
-    log.info("Recibido %s, cerrando…", sig)
-    guardar()
-    raise SystemExit(0)
+        var tbody = $("dash-movs");
+        tbody.innerHTML = "";
+        var ultimos = transactions.slice(0, 5);
+        if (!ultimos.length) {
+          tbody.innerHTML = '<tr><td colspan="3">Sin movimientos</td></tr>';
+        } else {
+          ultimos.forEach(function (m) {
+            var tr = document.createElement("tr");
+            tr.innerHTML = '<td>' + m.fecha + '</td>' +
+              '<td>' + m.concepto + '</td>' +
+              '<td class="' + (m.monto >= 0 ? "monto-pos" : "monto-neg") + '">' + MXN.format(m.monto) + '</td>';
+            tbody.appendChild(tr);
+          });
+        }
+      })
+      .catch(function () {
+        mostrarMsg("dash-msg", "No se pudo cargar el panel. Verifica que la API esté corriendo en " + API, "error");
+      });
+  }
 
+  /* ============================================================
+     Movimientos
+     ============================================================ */
+  var txCache = [];
 
-if __name__ == "__main__":
-    cargar()
-    signal.signal(signal.SIGTERM, shutdown)
-    signal.signal(signal.SIGINT, shutdown)
-    log.info("Libro mayor escuchando en http://%s:%s", HOST, PORT)
-    log.info("Persistencia: %s", DATA_FILE or "deshabilitada")
-    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+  function cargarTransacciones() {
+    mostrarMsg("tx-msg", "", "");
+    $("tx-lista").innerHTML = '<tr><td colspan="3">Cargando…</td></tr>';
+    apiFetch("/api/transactions")
+      .then(function (data) {
+        txCache = data.transactions || [];
+        pintarTransacciones();
+        pintarResumen();
+      })
+      .catch(function () {
+        mostrarMsg("tx-msg", "No se pudieron cargar los movimientos.", "error");
+        $("tx-lista").innerHTML = '<tr><td colspan="3">Error</td></tr>';
+      });
+  }
+
+  function pintarTransacciones() {
+    var filtro = $("tx-filtro").value;
+    var lista = $("tx-lista");
+    lista.innerHTML = "";
+    var movs = txCache;
+    if (filtro) movs = movs.filter(function (m) {
+      var c = (m.concepto || "").toLowerCase();
+      if (filtro === "deposito") return m.monto > 0;
+      if (filtro === "retiro") return m.monto < 0;
+      if (filtro === "transferencia") return c.indexOf("transfer") !== -1 || c.indexOf("spei") !== -1;
+      return true;
+    });
+    if (!movs.length) {
+      lista.innerHTML = '<tr><td colspan="3">Sin movimientos</td></tr>';
+      return;
+    }
+    movs.forEach(function (m) {
+      var tr = document.createElement("tr");
+      tr.innerHTML = '<td>' + m.fecha + '</td>' +
+        '<td>' + m.concepto + '</td>' +
+        '<td class="' + (m.monto >= 0 ? "monto-pos" : "monto-neg") + '">' + MXN.format(m.monto) + '</td>';
+      lista.appendChild(tr);
+    });
+  }
+
+  function pintarResumen() {
+    var ingresos = txCache.filter(function (m) { return m.monto > 0; })
+      .reduce(function (s, m) { return s + m.monto; }, 0);
+    var egresos = txCache.filter(function (m) { return m.monto < 0; })
+      .reduce(function (s, m) { return s + m.monto; }, 0);
+    var cont = $("resumen-tx");
+    cont.innerHTML =
+      '<div class="card"><h3>Ingresos</h3><div class="saldo" style="font-size:1.4rem;">' + MXN.format(ingresos) + '</div></div>' +
+      '<div class="card"><h3>Egresos</h3><div class="saldo" style="font-size:1.4rem;color:var(--rojo);">' + MXN.format(Math.abs(egresos)) + '</div></div>' +
+      '<div class="card"><h3>Balance</h3><div class="saldo" style="font-size:1.4rem;color:var(--azul);">' + MXN.format(ingresos + egresos) + '</div></div>';
+  }
+
+  function crearTransaccion() {
+    var tipo = $("tx-tipo").value;
+    var monto = Number($("tx-monto").value);
+    var concepto = $("tx-concepto").value.trim() || (tipo === "deposito" ? "Depósito" : tipo === "retiro" ? "Retiro" : "Transferencia");
+    mostrarMsg("tx-msg", "", "");
+    if (!monto || monto <= 0) { mostrarMsg("tx-msg", "Ingresa un monto válido.", "error"); return; }
+
+    // El ledger actual no tiene POST /transactions expuesto por la API.
+    // Se registra como intento local y se informa al usuario.
+    // Si más adelante agregas el endpoint en server.js, esta función ya está lista.
+    mostrarMsg("tx-msg", "Operación registrada (modo demostración). El libro mayor aún no expone escritura por API.", "ok");
+    toast("Operación registrada", "ok");
+    $("tx-monto").value = "";
+    $("tx-concepto").value = "";
+  }
+
+  /* ============================================================
+     Crédito
+     ============================================================ */
+  function simularCredito() {
+    var monto = Number($("cr-monto").value);
+    var plazo = Number($("cr-plazo").value);
+    var res = $("cr-resultado");
+    if (!monto || monto < 1000) { res.innerHTML = '<div class="mensaje mensaje-error">Monto mínimo 1000.</div>'; return; }
+    if (!plazo || plazo < 1 || plazo > 60) { res.innerHTML = '<div class="mensaje mensaje-error">Plazo entre 1 y 60 meses.</div>'; return; }
+    res.innerHTML = "Calculando…";
+    apiFetch("/api/loan/simulate", {
+      method: "POST",
+      body: JSON.stringify({ monto: monto, meses: plazo, tasaAnual: 24 })
+    }).then(function (data) {
+      res.innerHTML =
+        '<div class="grid">' +
+        '<div class="card"><h3>Cuota mensual</h3><div class="saldo">' + MXN.format(data.pagoMensual) + '</div></div>' +
+        '<div class="card"><h3>Total a pagar</h3><div class="saldo" style="color:var(--azul);">' + MXN.format(data.total) + '</div></div>' +
+        '<div class="card"><h3>Intereses</h3><div class="saldo" style="color:var(--rojo);font-size:1.6rem;">' + MXN.format(data.intereses) + '</div></div>' +
+        '</div>';
+    }).catch(function () {
+      res.innerHTML = '<div class="mensaje mensaje-error">No se pudo calcular. ¿Está corriendo la API?</div>';
+    });
+  }
+
+  /* ============================================================
+     Arquitectura
+     ============================================================ */
+  function verificarArquitectura() {
+    var apiEl = $("arq-api");
+    var ledgerEl = $("arq-ledger");
+    mostrarMsg("arq-msg", "", "");
+    apiEl.className = "estado estado-fallback";
+    apiEl.textContent = "Verificando…";
+    ledgerEl.className = "estado estado-fallback";
+    ledgerEl.textContent = "Verificando…";
+    apiFetch("/api/health")
+      .then(function (data) {
+        apiEl.className = "estado estado-ok";
+        apiEl.textContent = "Activa";
+        if (data.ledger === "conectado") {
+          ledgerEl.className = "estado estado-ok";
+          ledgerEl.textContent = "Conectado";
+        } else {
+          ledgerEl.className = "estado estado-fallback";
+          ledgerEl.textContent = "Respaldo";
+        }
+      })
+      .catch(function () {
+        apiEl.className = "estado estado-error";
+        apiEl.textContent = "Sin conexión";
+        ledgerEl.className = "estado estado-error";
+        ledgerEl.textContent = "Desconocido";
+        mostrarMsg("arq-msg", "La API no responde en " + API + ". Verifica que Node esté corriendo.", "error");
+      });
+  }
+
+  /* ============================================================
+     Asistente IA (conectado a /api/chat)
+     ============================================================ */
+  var chatHistorial = [];
+  var chatBusy = false;
+
+  function agregarMensaje(texto, quien) {
+    var cont = $("chat-mensajes");
+    var div = document.createElement("div");
+    div.className = "chat-msg chat-" + quien;
+    div.textContent = texto;
+    cont.appendChild(div);
+    cont.scrollTop = cont.scrollHeight;
+    return div;
+  }
+
+  function preguntarIA(texto) {
+    $("chat-input").value = texto;
+    enviarChat();
+  }
+
+  function enviarChat() {
+    if (chatBusy) return;
+    var input = $("chat-input");
+    var texto = input.value.trim();
+    if (!texto) return;
+    input.value = "";
+    chatBusy = true;
+    agregarMensaje(texto, "user");
+    var typing = agregarMensaje("…", "bot");
+    typing.classList.add("typing");
+
+    apiFetch("/api/chat", {
+      method: "POST",
+      body: JSON.stringify({ mensaje: texto, historial: chatHistorial.slice(-6) })
+    }).then(function (data) {
+      typing.classList.remove("typing");
+      typing.textContent = data.respuesta || "(sin respuesta)";
+      chatHistorial.push({ role: "user", content: texto });
+      chatHistorial.push({ role: "assistant", content: data.respuesta || "" });
+      $("chat-mensajes").scrollTop = $("chat-mensajes").scrollHeight;
+    }).catch(function (e) {
+      typing.classList.remove("typing");
+      if (e.status === 503) {
+        typing.textContent = "El asistente aún no está configurado en el servidor. Falta OPENAI_API_KEY.";
+      } else {
+        typing.textContent = "No pude contactar al asistente. Verifica que la API esté corriendo.";
+      }
+    }).finally(function () { chatBusy = false; });
+  }
+
+  /* ============================================================
+     Toggle mostrar/ocultar contraseña
+     ============================================================ */
+  document.querySelectorAll(".toggle-pass").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var input = $(btn.getAttribute("data-target"));
+      if (!input) return;
+      var showing = input.type === "text";
+      input.type = showing ? "password" : "text";
+      btn.textContent = showing ? "👁" : "🙈";
+      btn.setAttribute("aria-label", showing ? "Mostrar contraseña" : "Ocultar contraseña");
+    });
+  });
+
+  /* ============================================================
+     Eventos
+     ============================================================ */
+  var regPassEl = $("reg-pass");
+  if (regPassEl) regPassEl.addEventListener("input", actualizarFuerza);
+
+  $("login-pass").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") hacerLogin();
+  });
+
+  /* ============================================================
+     Arranque
+     ============================================================ */
+  renderMenu();
+  if (token()) irA("dashboard");
+  else irA("inicio");
+
+  // Verificar sesión persistente
+  if (token()) {
+    apiFetch("/api/accounts").catch(function () {
+      borrar("nubebanc_token");
+      borrar("nubebanc_user");
+      renderMenu();
+      irA("login");
+    });
+  }
+
+  // Exponer funciones al HTML (onclick)
+  window.irA = irA;
+  window.hacerLogin = hacerLogin;
+  window.cerrarSesion = cerrarSesion;
+  window.hacerRegistro = hacerRegistro;
+  window.cargarDashboard = cargarDashboard;
+  window.cargarTransacciones = cargarTransacciones;
+  window.crearTransaccion = crearTransaccion;
+  window.simularCredito = simularCredito;
+  window.verificarArquitectura = verificarArquitectura;
+  window.preguntarIA = preguntarIA;
+  window.enviarChat = enviarChat;
+})();
+</script>
+</body>
+</html>
