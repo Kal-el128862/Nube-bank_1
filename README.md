@@ -9,8 +9,9 @@ Proyecto final del Diplomado Cloud Computing + AWS Cloud Practitioner
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![OpenAI](https://img.shields.io/badge/IA-OpenAI-412991?logo=openai&logoColor=white)](https://openai.com/)
+[![Vercel](https://img.shields.io/badge/Deploy-Vercel-000000?logo=vercel&logoColor=white)](https://vercel.com/)
 [![License](https://img.shields.io/badge/licencia-académica-blue)]()
-[![Sin dependencias](https://img.shields.io/badge/dependencias-0-success)]()
+[![Sin dependencias](https://img.shields.io/badge/dependencias%20locales-0-success)]()
 
 > ⚠️ **NubeBanc es un banco ficticio.** No es una entidad financiera real. No captures datos reales, dinero real ni información personal en esta demo.
 
@@ -23,32 +24,44 @@ Proyecto final del Diplomado Cloud Computing + AWS Cloud Practitioner
 NubeBanc es una aplicación web que simula un banco en línea con **arquitectura de nube híbrida**:
 
 - El **sitio web** y la **API REST** viven en la **nube pública**.
-- El **libro mayor** (donde están los saldos y movimientos) vive en una **nube privada**, aislado de internet.
+- El **libro mayor** (saldos y movimientos) vive en una **nube privada**, aislado de internet.
 - Si la nube privada no responde, la API usa **datos de respaldo** y lo informa al usuario.
 
-Incluye **registro de usuarios** con almacenamiento en CSV o Vercel KV, **hash de contraseñas** con `scrypt`, y un **asistente de IA** integrado.
+Incluye **registro de múltiples usuarios**, **transferencias reales** que se guardan en el ledger, **hash de contraseñas** con `scrypt`, y un **asistente de IA** conectado a OpenAI.
 
 ---
 
 ## ✨ Características
 
-### 🎨 Frontend
-- 🏠 Landing page con hero, servicios, simulador y arquitectura
-- 💰 **Simulador de crédito** con cálculo local y remoto
-- 🔐 **Login demo** + registro de nuevos usuarios (múltiples)
+### 🎨 Frontend (8 vistas con navegación por botones)
+
+| Vista | Descripción |
+|---|---|
+| 🏠 **Inicio** | Hero, servicios y accesos rápidos |
+| 📝 **Registro** | Crear cuenta con correo, número, ID y contraseña + 👁 |
+| 🔐 **Login** | Acceso demo o con usuario registrado + 👁 |
+| 📊 **Panel** | Saldo total, tarjetas de cuentas y últimos movimientos |
+| 💸 **Movimientos** | Transferencias reales, resumen ingresos/egresos/balance, historial con filtros |
+| 🧮 **Crédito** | Simulador con cuota mensual, total e intereses (vía API) |
+| 🏗️ **Arquitectura** | Estado en vivo de frontend, API y ledger |
+| 🤖 **Asistente IA** | Chat conectado a `/api/chat` con historial |
+
+**Extras del frontend:**
 - 👁️ **Mostrar/ocultar contraseña** en todos los formularios
-- 📊 Indicador de **fuerza de contraseña** en tiempo real
-- 🎨 Diseño **responsive** y **modo oscuro automático**
+- 📊 **Barra de fuerza de contraseña** en el registro
+- 🎨 **Diseño responsive** y **modo oscuro automático**
 - ♿ Accesibilidad con `aria-live`, `role` y foco visible
-- 💬 **Asistente de IA** flotante con historial de conversación
-- 🔔 Notificaciones tipo **toast**
-- 💾 Sesión persistente (`sessionStorage`)
-- 🎯 **Skeleton loaders** mientras carga el panel
+- 🔔 **Toasts** para notificaciones
+- 💾 Sesión persistente (`localStorage`)
+- 🎯 **Botón flotante 🤖** para el asistente
+- ✨ **Efectos hover** en botones y sugerencias
 
 ### ⚙️ Backend (API Node.js)
+
 - 🛣️ Endpoints REST: login, cuentas, movimientos, simulador, usuarios, chat
 - 🔒 **Hash de contraseñas** con `scrypt` + salt
 - 📝 **Registro de usuarios** persistido en **CSV** (local) o **Vercel KV** (serverless)
+- 💸 **`POST /api/transactions`** con proxy al ledger (escritura real)
 - 🚦 **Rate limiting** por IP en login y registro
 - 🎫 **Tokens de sesión** con expiración (30 min)
 - 🛡️ **CORS** configurable
@@ -57,11 +70,12 @@ Incluye **registro de usuarios** con almacenamiento en CSV o Vercel KV, **hash d
 - 🧹 **Graceful shutdown**
 
 ### 🐍 Libro mayor (Python)
+
 - 📊 Cálculo de saldos a partir de movimientos
 - 💾 **Persistencia opcional** a JSON (`LEDGER_DATA`)
 - 🧵 **ThreadingHTTPServer** para peticiones concurrentes
 - 🔐 Token compartido con la API (`X-Ledger-Token`)
-- ➕ `POST /transactions` para agregar movimientos
+- ➕ **`POST /transactions`** para agregar movimientos
 - 🩺 `GET /health` con versión y conteos
 
 ---
@@ -79,24 +93,30 @@ Incluye **registro de usuarios** con almacenamiento en CSV o Vercel KV, **hash d
 │          ▼                                                  │
 │   ┌─────────────────────────────────┐                       │
 │   │   API Node.js (:3000)           │                       │
-│   │   ├─ /api/health                │                       │
-│   │   ├─ /api/login                 │                       │
-│   │   ├─ /api/users                 │                       │
-│   │   ├─ /api/accounts              │                       │
-│   │   ├─ /api/transactions          │                       │
-│   │   ├─ /api/loan/simulate         │                       │
-│   │   └─ /api/chat  ─────► OpenAI   │                       │
+│   │   ├─ GET  /api/health           │                       │
+│   │   ├─ POST /api/login            │                       │
+│   │   ├─ POST /api/users            │                       │
+│   │   ├─ GET  /api/users/csv        │                       │
+│   │   ├─ GET  /api/accounts         │                       │
+│   │   ├─ GET  /api/transactions     │                       │
+│   │   ├─ POST /api/transactions     │                       │
+│   │   ├─ POST /api/loan/simulate    │                       │
+│   │   └─ POST /api/chat  ──► OpenAI │                       │
 │   └──────────────┬──────────────────┘                       │
-│                  │ HTTP + token (X-Ledger-Token)            │
+│                  │ HTTP + X-Ledger-Token                    │
 │                  ▼                                          │
 │   ┌─────────────────────────────────┐                       │
 │   │   NUBE PRIVADA                  │                       │
 │   │   Libro mayor Python (:5001)    │                       │
+│   │   ├─ GET  /health               │                       │
+│   │   ├─ GET  /accounts             │                       │
+│   │   ├─ GET  /transactions         │                       │
+│   │   └─ POST /transactions         │                       │
 │   └─────────────────────────────────┘                       │
 └─────────────────────────────────────────────────────────────┘
 ```
 
-**Principios:**
+**Principios de diseño:**
 - 🔒 Lo sensible (saldos) nunca se expone directo a internet.
 - 🔁 Si la nube privada cae, la API responde con datos de respaldo.
 - 🎯 El frontend también tiene datos locales si la API falla.
@@ -109,7 +129,7 @@ Incluye **registro de usuarios** con almacenamiento en CSV o Vercel KV, **hash d
 ```
 banco-nube/
 ├── frontend/
-│   └── index.html          # Sitio completo (HTML + CSS + JS)
+│   └── index.html          # Sitio completo (8 vistas + CSS + JS)
 ├── backend/
 │   ├── server.js           # API REST en Node.js
 │   ├── usuarios.csv        # Base de datos local (se crea sola)
@@ -117,7 +137,7 @@ banco-nube/
 ├── private-ledger/
 │   ├── ledger.py           # Libro mayor en Python
 │   └── ledger-data.json    # Persistencia opcional
-├── vercel.json
+├── vercel.json             # Configuración de despliegue
 └── README.md
 ```
 
@@ -126,9 +146,10 @@ banco-nube/
 ## 🚀 Cómo correrlo en tu computadora
 
 ### Requisitos
-- **Node.js 18+**
+
+- **Node.js 18+** (usa `fetch` nativo)
 - **Python 3.10+**
-- (Opcional) **API key de OpenAI** para el chat
+- (Opcional) **API key de OpenAI** para el chat IA
 
 ### Paso 1: Libro mayor (nube privada)
 
@@ -139,17 +160,30 @@ export LEDGER_DATA="./ledger-data.json"
 python3 ledger.py
 ```
 
+Deberías ver:
+```
+[ledger] INFO Libro mayor escuchando en http://0.0.0.0:5001
+```
+
 ### Paso 2: API (nube pública)
 
 ```bash
 cd backend
 export PORT=3000
 export LEDGER_URL="http://127.0.0.1:5001"
-export LEDGER_TOKEN="mi-token-secreto"
-export ADMIN_TOKEN="admin-123"
-export OPENAI_API_KEY="sk-..."
+export LEDGER_TOKEN="mi-token-secreto"     # mismo que el ledger
+export ADMIN_TOKEN="admin-123"             # para descargar CSV
+export OPENAI_API_KEY="sk-..."             # opcional
 export ALLOWED_ORIGIN="http://localhost:8080"
 node server.js
+```
+
+Deberías ver:
+```
+[api] API escuchando en :3000
+[api] Ledger: http://127.0.0.1:5001
+[api] Almacenamiento: CSV local (/ruta/backend/usuarios.csv)
+[api] IA: configurada
 ```
 
 ### Paso 3: Frontend
@@ -159,9 +193,11 @@ cd frontend
 python3 -m http.server 8080
 ```
 
-Abre **http://localhost:8080** y entra con **`demo` / `demo123`** o crea tu usuario.
+Abre **http://localhost:8080** y:
 
-En la sección **Arquitectura**, pon la URL de la API: `http://localhost:3000`.
+1. Entra con **`demo` / `demo123`** o **crea tu propio usuario**.
+2. Ve a **Arquitectura** y pon la URL de la API: `http://localhost:3000`.
+3. Los tres puntos deben ponerse **verdes** ✅
 
 ---
 
@@ -176,15 +212,16 @@ En la sección **Arquitectura**, pon la URL de la API: `http://localhost:3000`.
 | `POST` | `/api/loan/simulate` | ❌ | Simula un crédito |
 | `GET` | `/api/accounts` | 🔐 | Cuentas del usuario autenticado |
 | `GET` | `/api/transactions` | 🔐 | Movimientos del usuario autenticado |
+| `POST` | `/api/transactions` | 🔐 | Registra un nuevo movimiento (proxy al ledger) |
 | `POST` | `/api/chat` | ❌ | Chat con IA (proxy a OpenAI) |
 
-### Ejemplos
+### Ejemplos rápidos
 
 ```bash
-# Health
+# Health check
 curl http://localhost:3000/api/health
 
-# Registro (puedes hacerlo muchas veces con IDs/correos distintos)
+# Registro
 curl -X POST http://localhost:3000/api/users \
   -H "Content-Type: application/json" \
   -d '{"id":"juan","correo":"juan@ejemplo.com","numero":"5512345678","password":"secreto123"}'
@@ -193,6 +230,22 @@ curl -X POST http://localhost:3000/api/users \
 curl -X POST http://localhost:3000/api/login \
   -H "Content-Type: application/json" \
   -d '{"user":"demo","password":"demo123"}'
+
+# Simulador
+curl -X POST http://localhost:3000/api/loan/simulate \
+  -H "Content-Type: application/json" \
+  -d '{"monto":50000,"meses":12,"tasaAnual":24}'
+
+# Registrar movimiento (con token)
+curl -X POST http://localhost:3000/api/transactions \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer TU_TOKEN" \
+  -d '{"concepto":"Pago de servicios","monto":-450}'
+
+# Chat IA
+curl -X POST http://localhost:3000/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"mensaje":"¿Cómo uso el simulador?"}'
 ```
 
 ---
@@ -203,14 +256,14 @@ curl -X POST http://localhost:3000/api/login \
 
 | Variable | Default | Descripción |
 |---|---|---|
-| `PORT` | `3000` | Puerto |
+| `PORT` | `3000` | Puerto de la API |
 | `LEDGER_URL` | `http://127.0.0.1:5001` | URL del libro mayor |
 | `LEDGER_TOKEN` | — | Token compartido con el ledger |
 | `ALLOWED_ORIGIN` | `*` | Origen permitido por CORS |
 | `ADMIN_TOKEN` | — | Token para descargar el CSV |
-| `OPENAI_API_KEY` | — | Clave de OpenAI |
-| `OPENAI_MODEL` | `gpt-4o-mini` | Modelo |
-| `USERS_CSV` | `./usuarios.csv` | Ruta del CSV |
+| `OPENAI_API_KEY` | — | Clave de OpenAI (chat IA) |
+| `OPENAI_MODEL` | `gpt-4o-mini` | Modelo a usar |
+| `USERS_CSV` | `./usuarios.csv` | Ruta del CSV de usuarios |
 | `KV_REST_API_URL` | — | Si está, usa Vercel KV |
 | `KV_REST_API_TOKEN` | — | Token de Vercel KV |
 
@@ -218,10 +271,10 @@ curl -X POST http://localhost:3000/api/login \
 
 | Variable | Default | Descripción |
 |---|---|---|
-| `LEDGER_HOST` | `0.0.0.0` | Interfaz |
+| `LEDGER_HOST` | `0.0.0.0` | Interfaz de escucha |
 | `LEDGER_PORT` | `5001` | Puerto |
-| `LEDGER_TOKEN` | — | Exige `X-Ledger-Token` si se define |
-| `LEDGER_DATA` | — | Ruta a JSON para persistir |
+| `LEDGER_TOKEN` | — | Si se define, exige `X-Ledger-Token` |
+| `LEDGER_DATA` | — | Ruta a JSON para persistir movimientos |
 
 ---
 
@@ -231,13 +284,15 @@ curl -X POST http://localhost:3000/api/login \
 
 Sube el repo a GitHub y conéctalo en Vercel. El `vercel.json` ya está listo.
 
-### 2. Agrega Vercel KV (para que persistan los usuarios)
+### 2. Agrega Vercel KV (para persistencia de usuarios)
 
 En el dashboard de Vercel:
 
 1. **Storage → Create Database → KV**
 2. Copia las variables `KV_REST_API_URL` y `KV_REST_API_TOKEN`
 3. Vercel las inyecta automáticamente al proyecto
+
+> ⚠️ **Sin Vercel KV**, el CSV se escribe en `/tmp` y **no persiste** entre invocaciones. Los usuarios se perderían al reiniciar la función. **Usa Vercel KV para producción.**
 
 ### 3. Configura las demás variables
 
@@ -255,24 +310,30 @@ En **Settings → Environment Variables**:
 
 Vercel detecta `vercel.json` y despliega `server.js` como función serverless.
 
-> ⚠️ **Sin Vercel KV**, el CSV se escribe en `/tmp` y **no persiste** entre invocaciones. En ese caso, los usuarios se pierden al reiniciar la función. **Usa Vercel KV para producción.**
-
 ### Frontend
 
 Sube `frontend/index.html` a **GitHub Pages**, **Netlify** o **Cloudflare Pages**.
 
 Define `window.NUBEBANC_API` antes del script, o cambia la URL en la sección **Arquitectura** del sitio.
 
+### Exponer el ledger desde tu PC
+
+```bash
+# En la PC donde corre ledger.py
+cloudflared tunnel --url http://localhost:5001
+# Copia la URL https://xxxx.trycloudflare.com y pégala en LEDGER_URL de la API
+```
+
 ---
 
-## 🎓 Mapa a las 10 sesiones
+## 🎓 Mapa a las 10 sesiones del diplomado
 
 | Sesión | Dónde se ve |
 |---|---|
 | **1. Introducción a la nube** | Nube pública, privada e híbrida |
 | **2. Desarrollo web 1** | HTML, HTTP/HTTPS, CORS |
-| **3. Desarrollo web 2** | CSS y JS; hosting estático |
-| **4. APIs REST** | Rutas `/api/*` |
+| **3. Desarrollo web 2** | CSS, JS, hosting estático |
+| **4. APIs REST** | Rutas `/api/*` documentadas |
 | **5. APIs con backend** | `backend/server.js` |
 | **6. Consumo desde navegador** | `fetch` con `AbortController` y fallback |
 | **7. Despliegue PaaS** | Vercel + Vercel KV |
@@ -282,40 +343,48 @@ Define `window.NUBEBANC_API` antes del script, o cambia la URL en la sección **
 
 ---
 
-## 🧪 Pruebas manuales
+## 🧪 Pruebas manuales sugeridas
 
-- [ ] Login demo (`demo` / `demo123`)
-- [ ] Registrar usuario nuevo y loguearse con él
+- [ ] Login demo (`demo` / `demo123`) funciona
+- [ ] Crear usuario nuevo y loguearse con él
 - [ ] Registrar **varios** usuarios con IDs/correos distintos
 - [ ] Intentar duplicado → error 409
-- [ ] Botón 👁 muestra/oculta contraseña
-- [ ] Indicador de fuerza de contraseña cambia
-- [ ] Descargar CSV con `ADMIN_TOKEN`
-- [ ] Chat IA responde (con API key)
+- [ ] Botón 👁 muestra/oculta la contraseña
+- [ ] Barra de fuerza de contraseña cambia de color
+- [ ] Registrar **depósito** → saldo sube y aparece en historial
+- [ ] Registrar **retiro** → saldo baja
+- [ ] Registrar **transferencia SPEI** → aparece con concepto
+- [ ] Resumen de ingresos/egresos/balance se actualiza
+- [ ] Filtros de historial funcionan
+- [ ] Simulador de crédito devuelve cuota, total e intereses
+- [ ] Chat IA responde (con `OPENAI_API_KEY`)
 - [ ] Chat IA avisa si no hay API key
 - [ ] Detener ledger → panel usa respaldo
-- [ ] Recargar → sesión se mantiene
+- [ ] Detener ledger → intento de transferencia da error 503
+- [ ] Recargar página → sesión se mantiene
 
 ---
 
-## ⚠️ Límites
+## ⚠️ Límites de esta versión
 
-- 🔸 Un usuario **demo** fijo + todos los registrados.
-- 🔸 Sesiones en memoria: si reinicias la API, se pierden los tokens (los usuarios sí persisten).
-- 🔸 El CSV es para demo. Para producción usa Vercel KV o una base de datos real.
-- 🔸 El chat IA consume tokens de OpenAI.
-- 🔸 **No uses datos reales.**
+- 🔸 Un usuario **demo** fijo además de los registrados.
+- 🔸 Las **sesiones viven en memoria**: si reinicias la API, se pierden los tokens (los usuarios del CSV/KV sí persisten).
+- 🔸 El **CSV no escala** para producción: usa Vercel KV o una base de datos real si lo necesitas.
+- 🔸 El **chat IA** consume tokens de OpenAI: monitorea tu uso.
+- 🔸 **No uses datos reales.** Es una demo educativa.
 
 ---
 
-## 🛠️ Próximos pasos
+## 🛠️ Próximos pasos sugeridos
 
-- [ ] 🐳 `Dockerfile` + `docker-compose.yml`
+- [ ] 🐳 `Dockerfile` + `docker-compose.yml` para levantar los 3 servicios con un comando
 - [ ] 🧪 Tests con `node --test` y `unittest`
-- [ ] 🚦 Rate limit en `/api/chat`
+- [ ] 🚦 Rate limit por IP en `/api/chat`
+- [ ] 🗄️ Migrar CSV a DynamoDB o Postgres
 - [ ] 🌓 Toggle manual de modo oscuro
-- [ ] 📥 Exportar movimientos a CSV
-- [ ] 🔑 JWT real con firma
+- [ ] 📥 Exportar movimientos a CSV desde el panel
+- [ ] 🔑 JWT real con firma y expiración
+- [ ] 🗑️ Eliminar movimientos (DELETE)
 
 ---
 
@@ -323,10 +392,19 @@ Define `window.NUBEBANC_API` antes del script, o cambia la URL en la sección **
 
 Proyecto final del **Diplomado Cloud Computing + AWS Cloud Practitioner**.
 
-Hecho con Node.js, Python, HTML/CSS/JS vanilla y OpenAI API.
+Hecho con:
+- ☕ Node.js 18+ (sin dependencias locales)
+- 🐍 Python 3.10+ (sin dependencias)
+- 🎨 HTML, CSS y JavaScript vanilla
+- 🤖 OpenAI API (chat IA opcional)
+- ☁️ Vercel + Vercel KV (despliegue)
+
+---
 
 <div align="center">
 
 **⭐ Si este proyecto te sirvió, dale una estrella ⭐**
+
+*NubeBanc — porque hasta los bancos ficticios necesitan dos nubes.*
 
 </div>
