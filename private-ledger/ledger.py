@@ -2,19 +2,31 @@
 
 Servicio en Python sin dependencias externas. Guarda los movimientos,
 calcula los saldos a partir de ellos y los entrega en JSON.
-Por defecto solo escucha en 127.0.0.1, así que no es visible desde internet.
+Persiste opcionalmente a un archivo JSON (LEDGER_DATA).
 """
 
 import json
+import logging
 import os
+import signal
+import threading
 from datetime import date, timedelta
-from decimal import Decimal
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from decimal import Decimal, ROUND_HALF_UP
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = os.environ.get("LEDGER_HOST", "0.0.0.0")
 PORT = int(os.environ.get("LEDGER_PORT", os.environ.get("PORT", "5001")))
 TOKEN = os.environ.get("LEDGER_TOKEN", "")
+DATA_FILE = os.environ.get("LEDGER_DATA", "")
+VERSION = "1.1.0"
 
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [ledger] %(levelname)s %(message)s",
+)
+log = logging.getLogger("ledger")
+
+LOCK = threading.Lock()
 HOY = date.today()
 
 
@@ -40,49 +52,170 @@ MOVIMIENTOS = [
 ]
 
 
+def q2(d):
+    """Redondea Decimal a 2 decimales."""
+    return d.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def cargar():
+    """Carga movimientos desde DATA_FILE si existe."""
+    global MOVIMIENTOS
+    if not DATA_FILE or not os.path.exists(DATA_FILE):
+        return
+    try:
+        with open(DATA_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        MOVIMIENTOS = [
+            {"fecha": m["fecha"], "concepto": m["concepto"], "monto": Decimal(str(m["monto"]))}
+            for m in data.get("movimientos", [])
+        ]
+        log.info("Cargados %d movimientos desde %s", len(MOVIMIENTOS), DATA_FILE)
+    except Exception as e:
+        log.warning("No se pudo cargar %s: %s", DATA_FILE, e)
+
+
+def guardar():
+    """Persiste movimientos a DATA_FILE si está configurado."""
+    if not DATA_FILE:
+        return
+    try:
+        with LOCK:
+            data = {
+                "movimientos": [
+                    {"fecha": m["fecha"], "concepto": m["concepto"], "monto": str(m["monto"])}
+                    for m in MOVIMIENTOS
+                ]
+            }
+        tmp = DATA_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, DATA_FILE)
+    except Exception as e:
+        log.warning("No se pudo guardar %s: %s", DATA_FILE, e)
+
+
 def cuentas_con_saldo():
     """El saldo de nómina es el inicial más la suma de sus movimientos."""
-    total_mov = sum((m["monto"] for m in MOVIMIENTOS), Decimal("0"))
-    salida = []
-    for c in CUENTAS:
-        saldo = c["inicial"] + (total_mov if c["id"] == "NOM-0427" else Decimal("0"))
-        salida.append({"id": c["id"], "nombre": c["nombre"], "saldo": float(saldo)})
-    return salida
+    with LOCK:
+        total_mov = sum((m["monto"] for m in MOVIMIENTOS), Decimal("0"))
+        salida = []
+        for c in CUENTAS:
+            saldo = c["inicial"] + (total_mov if c["id"] == "NOM-0427" else Decimal("0"))
+            salida.append({"id": c["id"], "nombre": c["nombre"], "saldo": float(q2(saldo))})
+        return salida
 
 
 def movimientos():
-    return [
-        {"fecha": m["fecha"], "concepto": m["concepto"], "monto": float(m["monto"])}
-        for m in MOVIMIENTOS
-    ]
+    with LOCK:
+        return [
+            {"fecha": m["fecha"], "concepto": m["concepto"], "monto": float(q2(m["monto"]))}
+            for m in MOVIMIENTOS
+        ]
+
+
+def cuenta_por_id(cid):
+    for c in cuentas_con_saldo():
+        if c["id"] == cid:
+            return c
+    return None
 
 
 class Handler(BaseHTTPRequestHandler):
+    server_version = "NubeBancLedger/" + VERSION
+
     def _json(self, status, cuerpo):
         datos = json.dumps(cuerpo, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(datos)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Ledger-Token")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.end_headers()
         self.wfile.write(datos)
 
+    def _autorizado(self):
+        if not TOKEN:
+            return True
+        return self.headers.get("X-Ledger-Token") == TOKEN
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Ledger-Token")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.end_headers()
+
     def do_GET(self):
-        if TOKEN and self.headers.get("X-Ledger-Token") != TOKEN:
+        if not self._autorizado():
             return self._json(401, {"error": "no autorizado"})
+
         if self.path == "/health":
-            return self._json(200, {"status": "ok", "nube": "privada"})
+            with LOCK:
+                n = len(MOVIMIENTOS)
+            return self._json(200, {
+                "status": "ok",
+                "nube": "privada",
+                "version": VERSION,
+                "cuentas": len(CUENTAS),
+                "movimientos": n,
+                "persistencia": bool(DATA_FILE),
+            })
         if self.path == "/accounts":
             return self._json(200, {"accounts": cuentas_con_saldo()})
         if self.path == "/transactions":
             return self._json(200, {"transactions": movimientos()})
+        if self.path.startswith("/accounts/"):
+            cid = self.path.split("/accounts/", 1)[1]
+            c = cuenta_por_id(cid)
+            if not c:
+                return self._json(404, {"error": "cuenta no encontrada"})
+            return self._json(200, {"account": c})
         return self._json(404, {"error": "no encontrado"})
 
+    def do_POST(self):
+        if not self._autorizado():
+            return self._json(401, {"error": "no autorizado"})
+        if self.path != "/transactions":
+            return self._json(404, {"error": "no encontrado"})
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            if n > 4096:
+                return self._json(413, {"error": "cuerpo demasiado grande"})
+            raw = self.rfile.read(n).decode("utf-8") if n else "{}"
+            b = json.loads(raw)
+        except Exception:
+            return self._json(400, {"error": "JSON inválido"})
+
+        concepto = str(b.get("concepto", "")).strip()
+        try:
+            monto = Decimal(str(b.get("monto", "0")))
+        except Exception:
+            return self._json(400, {"error": "monto inválido"})
+        if not concepto or monto == 0:
+            return self._json(400, {"error": "concepto y monto obligatorios"})
+        fecha = str(b.get("fecha") or date.today().isoformat())
+
+        with LOCK:
+            MOVIMIENTOS.append({"fecha": fecha, "concepto": concepto, "monto": q2(monto)})
+        guardar()
+        log.info("Movimiento agregado: %s %s", concepto, monto)
+        return self._json(201, {"ok": True})
+
     def log_message(self, formato, *args):
-        print("[ledger]", formato % args)
+        log.info(formato % args)
+
+
+def shutdown(sig, frame):
+    log.info("Recibido %s, cerrando…", sig)
+    guardar()
+    raise SystemExit(0)
 
 
 if __name__ == "__main__":
-    print(f"Libro mayor escuchando en http://{HOST}:{PORT}")
-    HTTPServer((HOST, PORT), Handler).serve_forever()
-
-
+    cargar()
+    signal.signal(signal.SIGTERM, shutdown)
+    signal.signal(signal.SIGINT, shutdown)
+    log.info("Libro mayor escuchando en http://%s:%s", HOST, PORT)
+    log.info("Persistencia: %s", DATA_FILE or "deshabilitada")
+    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
