@@ -1,22 +1,239 @@
-// API de NubeBanc (nube pública). Node.js 18+ sin dependencias.
-// Habla con el libro mayor en Python (nube privada) y, si no responde,
-// usa datos de respaldo para que la página siga funcionando.
+// API de NubeBanc (nube pública). Node.js 18+.
+// - Local: usa CSV en disco (backend/usuarios.csv)
+// - Vercel: usa Vercel KV si KV_REST_API_URL está definido
+"use strict";
 
 const http = require("http");
 const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
 
-const PORT = process.env.PORT || 3000;
+/* =================== Configuración =================== */
+const PORT = Number(process.env.PORT) || 3000;
 const LEDGER_URL = (process.env.LEDGER_URL || "http://127.0.0.1:5001").replace(/\/+$/, "");
-const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || "*";
 const LEDGER_TOKEN = process.env.LEDGER_TOKEN || "";
+const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || "*";
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN || "";
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY || "";
+const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4o-mini";
+const MAX_BODY = 20_000;
+const SESSION_MS = 30 * 60 * 1000;
+const LOGIN_WINDOW_MS = 60_000;
+const LOGIN_MAX = 10;
 
-// Usuario ficticio de demostración
+const USERS_CSV = process.env.USERS_CSV || path.join(__dirname, "usuarios.csv");
+const CSV_HEADER = "id,correo,numero,salt,hash,fecha\n";
+
+// Detectar si estamos en Vercel (KV disponible) o local (CSV)
+const USE_KV = Boolean(process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN);
+
 const DEMO = { user: "demo", password: "demo123", nombre: "Demo" };
 
-const sessions = new Map(); // token -> expira (ms)
-const SESSION_MS = 30 * 60 * 1000;
-const attempts = new Map(); // ip -> { n, desde }
+/* =================== Estado en memoria =================== */
+const sessions = new Map();
+const attempts = new Map();
+const writeQueue = [];
+let writing = false;
 
+/* =================== Vercel KV (opcional) =================== */
+let kv = null;
+if (USE_KV) {
+  try {
+    const { kv: vercelKv } = require("@vercel/kv");
+    kv = vercelKv;
+    console.log("[api] Usando Vercel KV para persistencia");
+  } catch (e) {
+    console.warn("[api] @vercel/kv no instalado, usando CSV local");
+  }
+}
+const KV_KEY = "nubebanc:users";
+
+/* =================== Utilidades =================== */
+function log(...args) { console.log(new Date().toISOString(), "[api]", ...args); }
+function logErr(...args) { console.error(new Date().toISOString(), "[api][err]", ...args); }
+
+function send(res, status, body, extraHeaders) {
+  const headers = Object.assign({
+    "Content-Type": "application/json; charset=utf-8",
+    "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Cache-Control": "no-store",
+    "Vary": "Origin",
+  }, extraHeaders || {});
+  res.writeHead(status, headers);
+  res.end(JSON.stringify(body));
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    let raw = "";
+    req.on("data", (c) => {
+      raw += c;
+      if (raw.length > MAX_BODY) { reject(new Error("grande")); req.destroy(); }
+    });
+    req.on("end", () => {
+      try { resolve(raw ? JSON.parse(raw) : {}); }
+      catch { reject(new Error("json")); }
+    });
+    req.on("error", reject);
+  });
+}
+
+/* =================== Seguridad =================== */
+function hashPassword(password, salt) {
+  const useSalt = salt || crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(password, useSalt, 32).toString("hex");
+  return { salt: useSalt, hash };
+}
+function verifyPassword(password, salt, expectedHash) {
+  const { hash } = hashPassword(password, salt);
+  try {
+    return crypto.timingSafeEqual(Buffer.from(hash, "hex"), Buffer.from(expectedHash, "hex"));
+  } catch { return false; }
+}
+
+/* =================== Almacenamiento de usuarios =================== */
+function ensureCsv() {
+  if (USE_KV) return;
+  if (!fs.existsSync(USERS_CSV)) {
+    fs.writeFileSync(USERS_CSV, CSV_HEADER, "utf8");
+    log("CSV creado:", USERS_CSV);
+  }
+}
+ensureCsv();
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [], field = "", inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; }
+        else inQuotes = false;
+      } else field += c;
+    } else {
+      if (c === '"') inQuotes = true;
+      else if (c === ",") { row.push(field); field = ""; }
+      else if (c === "\n") { row.push(field); rows.push(row); row = []; field = ""; }
+      else if (c !== "\r") field += c;
+    }
+  }
+  if (field.length || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}
+
+function escapeCsv(v) {
+  const s = String(v == null ? "" : v);
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+async function readUsers() {
+  if (USE_KV) {
+    try {
+      const users = await kv.get(KV_KEY);
+      return Array.isArray(users) ? users : [];
+    } catch (e) {
+      logErr("KV get error", e);
+      return [];
+    }
+  }
+  ensureCsv();
+  const raw = fs.readFileSync(USERS_CSV, "utf8");
+  const rows = parseCsv(raw);
+  if (!rows.length) return [];
+  const header = rows.shift();
+  return rows.filter((r) => r.length && r[0]).map((r) => {
+    const o = {};
+    header.forEach((h, i) => { o[h] = r[i] || ""; });
+    return o;
+  });
+}
+
+async function appendUser(user) {
+  if (USE_KV) {
+    const users = await readUsers();
+    users.push(user);
+    await kv.set(KV_KEY, users);
+    return;
+  }
+  return new Promise((resolve, reject) => {
+    writeQueue.push({ user, resolve, reject });
+    if (writing) return;
+    writing = true;
+    (async () => {
+      while (writeQueue.length) {
+        const { user: u, resolve: r, reject: rj } = writeQueue.shift();
+        try {
+          ensureCsv();
+          const tmp = USERS_CSV + ".tmp";
+          const line = [u.id, u.correo, u.numero, u.salt, u.hash, u.fecha]
+            .map(escapeCsv).join(",") + "\n";
+          const current = fs.existsSync(USERS_CSV) ? fs.readFileSync(USERS_CSV) : Buffer.from(CSV_HEADER);
+          fs.writeFileSync(tmp, Buffer.concat([current, Buffer.from(line)]));
+          fs.renameSync(tmp, USERS_CSV);
+          r();
+        } catch (e) { rj(e); }
+      }
+      writing = false;
+    })();
+  });
+}
+
+async function usersToCsv() {
+  const users = await readUsers();
+  const header = CSV_HEADER.trim();
+  const rows = users.map((u) =>
+    [u.id, u.correo, u.numero, u.salt, u.hash, u.fecha]
+      .map(escapeCsv).join(",")
+  );
+  return [header, ...rows].join("\n") + "\n";
+}
+
+/* =================== Rate limit =================== */
+function rateLimit(ip, key) {
+  const k = ip + "|" + key;
+  const ahora = Date.now();
+  const a = attempts.get(k);
+  if (!a || ahora - a.desde > LOGIN_WINDOW_MS) {
+    attempts.set(k, { n: 1, desde: ahora });
+    return false;
+  }
+  a.n += 1;
+  return a.n > LOGIN_MAX;
+}
+
+/* =================== Ledger =================== */
+async function ledger(path) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 1500);
+  try {
+    const headers = LEDGER_TOKEN ? { "X-Ledger-Token": LEDGER_TOKEN } : {};
+    const r = await fetch(LEDGER_URL + path, { signal: ctl.signal, headers });
+    if (!r.ok) throw new Error("ledger " + r.status);
+    return { data: await r.json(), origen: "privada" };
+  } catch {
+    return { data: null, origen: "respaldo" };
+  } finally { clearTimeout(timer); }
+}
+
+/* =================== Sesión =================== */
+function nuevoToken(user) {
+  const token = crypto.randomBytes(24).toString("hex");
+  sessions.set(token, { exp: Date.now() + SESSION_MS, user });
+  return token;
+}
+function autenticado(req) {
+  const h = req.headers.authorization || "";
+  const t = h.startsWith("Bearer ") ? h.slice(7) : "";
+  const s = sessions.get(t);
+  if (!s) return null;
+  if (s.exp < Date.now()) { sessions.delete(t); return null; }
+  return s;
+}
+
+/* =================== Fallback =================== */
 const FALLBACK = {
   accounts: [
     { id: "NOM-0427", nombre: "Cuenta Nómina", saldo: 30350.25 },
@@ -34,73 +251,18 @@ const FALLBACK = {
   ],
 };
 
-function send(res, status, body) {
-  res.writeHead(status, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Cache-Control": "no-store",
-  });
-  res.end(JSON.stringify(body));
-}
-
-function readJson(req) {
-  return new Promise((resolve, reject) => {
-    let raw = "";
-    req.on("data", (c) => {
-      raw += c;
-      if (raw.length > 10_000) {
-        reject(new Error("grande"));
-        req.destroy();
-      }
-    });
-    req.on("end", () => {
-      try {
-        resolve(raw ? JSON.parse(raw) : {});
-      } catch (e) {
-        reject(new Error("json"));
-      }
-    });
-    req.on("error", reject);
-  });
-}
-
-async function ledger(path) {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 1500);
-  try {
-    const headers = LEDGER_TOKEN ? { "X-Ledger-Token": LEDGER_TOKEN } : {};
-    const r = await fetch(LEDGER_URL + path, { signal: ctl.signal, headers });
-    if (!r.ok) throw new Error("ledger " + r.status);
-    return { data: await r.json(), origen: "privada" };
-  } catch (e) {
-    return { data: null, origen: "respaldo" };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function autenticado(req) {
-  const h = req.headers.authorization || "";
-  const t = h.startsWith("Bearer ") ? h.slice(7) : "";
-  const exp = sessions.get(t);
-  if (!exp || exp < Date.now()) {
-    sessions.delete(t);
-    return false;
-  }
-  return true;
-}
-
-function limitaLogin(ip) {
-  const ahora = Date.now();
-  const a = attempts.get(ip);
-  if (!a || ahora - a.desde > 60_000) {
-    attempts.set(ip, { n: 1, desde: ahora });
-    return false;
-  }
-  a.n += 1;
-  return a.n > 10;
+/* =================== Validación =================== */
+function validarRegistro(b) {
+  const id = String(b.id || "").trim();
+  const correo = String(b.correo || "").trim().toLowerCase();
+  const numero = String(b.numero || "").trim();
+  const password = String(b.password || "");
+  if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(id)) return { error: "ID inválido (3-32, alfanumérico, _ . -)" };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) return { error: "correo inválido" };
+  if (!/^\+?\d{10,15}$/.test(numero.replace(/[\s-]/g, ""))) return { error: "número inválido (10-15 dígitos)" };
+  if (password.length < 8) return { error: "contraseña debe tener al menos 8 caracteres" };
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return { error: "contraseña debe tener letra y número" };
+  return { id, correo, numero, password };
 }
 
 function mensualidad(monto, meses, tasaAnual) {
@@ -109,36 +271,90 @@ function mensualidad(monto, meses, tasaAnual) {
   return (monto * i) / (1 - Math.pow(1 + i, -meses));
 }
 
-const server = http.createServer(async (req, res) => {
+/* =================== Servidor =================== */
+async function handler(req, res) {
   const url = new URL(req.url, "http://localhost");
-  const path = url.pathname;
+  const p = url.pathname;
+  const ip = req.socket.remoteAddress || "x";
 
   if (req.method === "OPTIONS") return send(res, 204, {});
 
   try {
-    if (req.method === "GET" && path === "/api/health") {
+    /* -------- health -------- */
+    if (req.method === "GET" && p === "/api/health") {
       const l = await ledger("/health");
+      const users = await readUsers();
       return send(res, 200, {
         status: "ok",
         api: "nube-publica",
         ledger: l.origen === "privada" ? "conectado" : "sin conexion",
+        ia: OPENAI_API_KEY ? "configurada" : "sin configurar",
+        usuarios: users.length,
+        almacenamiento: USE_KV ? "vercel-kv" : "csv-local",
         hora: new Date().toISOString(),
       });
     }
 
-    if (req.method === "POST" && path === "/api/login") {
-      const ip = req.socket.remoteAddress || "x";
-      if (limitaLogin(ip)) return send(res, 429, { error: "demasiados intentos" });
+    /* -------- registro -------- */
+    if (req.method === "POST" && p === "/api/users") {
+      if (rateLimit(ip, "register")) return send(res, 429, { error: "demasiados intentos" });
       const b = await readJson(req);
-      const ok = typeof b.user === "string" && typeof b.password === "string" &&
-        b.user === DEMO.user && b.password === DEMO.password;
-      if (!ok) return send(res, 401, { error: "credenciales incorrectas" });
-      const token = crypto.randomBytes(24).toString("hex");
-      sessions.set(token, Date.now() + SESSION_MS);
-      return send(res, 200, { token, nombre: DEMO.nombre, expiraEnMin: 30 });
+      const v = validarRegistro(b);
+      if (v.error) return send(res, 400, { error: v.error });
+
+      const users = await readUsers();
+      if (users.some((u) => u.id.toLowerCase() === v.id.toLowerCase()))
+        return send(res, 409, { error: "ID ya existe" });
+      if (users.some((u) => u.correo.toLowerCase() === v.correo))
+        return send(res, 409, { error: "correo ya registrado" });
+
+      const { salt, hash } = hashPassword(v.password);
+      await appendUser({
+        id: v.id, correo: v.correo, numero: v.numero,
+        salt, hash, fecha: new Date().toISOString(),
+      });
+      log("Usuario registrado:", v.id);
+      return send(res, 201, { ok: true, id: v.id });
     }
 
-    if (req.method === "POST" && path === "/api/loan/simulate") {
+    /* -------- descarga CSV (admin) -------- */
+    if (req.method === "GET" && p === "/api/users/csv") {
+      if (!ADMIN_TOKEN) return send(res, 503, { error: "descarga no configurada" });
+      const t = (req.headers.authorization || "").replace(/^Bearer /, "");
+      if (t !== ADMIN_TOKEN) return send(res, 401, { error: "no autorizado" });
+      const csv = await usersToCsv();
+      res.writeHead(200, {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="usuarios_nubebanc.csv"',
+        "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
+      });
+      return res.end(csv);
+    }
+
+    /* -------- login -------- */
+    if (req.method === "POST" && p === "/api/login") {
+      if (rateLimit(ip, "login")) return send(res, 429, { error: "demasiados intentos" });
+      const b = await readJson(req);
+      const user = String(b.user || "");
+      const password = String(b.password || "");
+
+      if (user === DEMO.user && password === DEMO.password) {
+        const token = nuevoToken(DEMO.user);
+        return send(res, 200, { token, nombre: DEMO.nombre, expiraEnMin: 30 });
+      }
+
+      const users = await readUsers();
+      const found = users.find((u) =>
+        u.id.toLowerCase() === user.toLowerCase() &&
+        verifyPassword(password, u.salt, u.hash)
+      );
+      if (!found) return send(res, 401, { error: "credenciales incorrectas" });
+      const token = nuevoToken(found.id);
+      return send(res, 200, { token, nombre: found.id, expiraEnMin: 30 });
+    }
+
+    /* -------- simulador -------- */
+    if (req.method === "POST" && p === "/api/loan/simulate") {
       const b = await readJson(req);
       const monto = Number(b.monto), meses = Number(b.meses);
       const tasa = b.tasaAnual === undefined ? 24 : Number(b.tasaAnual);
@@ -154,23 +370,95 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    if (req.method === "GET" && (path === "/api/accounts" || path === "/api/transactions")) {
+    /* -------- cuentas / movimientos -------- */
+    if (req.method === "GET" && (p === "/api/accounts" || p === "/api/transactions")) {
       if (!autenticado(req)) return send(res, 401, { error: "no autenticado" });
-      const clave = path === "/api/accounts" ? "accounts" : "transactions";
+      const clave = p === "/api/accounts" ? "accounts" : "transactions";
       const l = await ledger("/" + clave);
-      return send(res, 200, { [clave]: l.data ? l.data[clave] : FALLBACK[clave], origen: l.origen });
+      return send(res, 200, {
+        [clave]: l.data ? l.data[clave] : FALLBACK[clave],
+        origen: l.origen,
+      });
+    }
+
+    /* -------- chat IA -------- */
+    if (req.method === "POST" && p === "/api/chat") {
+      if (!OPENAI_API_KEY) return send(res, 503, { error: "asistente no configurado" });
+      const b = await readJson(req);
+      const mensaje = String(b.mensaje || "").slice(0, 2000);
+      if (!mensaje) return send(res, 400, { error: "mensaje vacío" });
+
+      const historial = Array.isArray(b.historial) ? b.historial.slice(-6) : [];
+      const sys = [
+        "Eres Nube, asistente de NubeBanc (banco ficticio, proyecto escolar).",
+        "Responde en español, claro y breve (máx. 80 palabras).",
+        "Funciones: simulador de crédito; acceso demo (demo/demo123);",
+        "crear cuenta (correo, número, ID, contraseña ≥8 con letra y número);",
+        "panel con cuentas y movimientos; arquitectura híbrida (nube pública + privada).",
+        "No inventes funciones. No des consejos financieros reales.",
+      ].join(" ");
+
+      const messages = [{ role: "system", content: sys }]
+        .concat(historial.map((m) => ({
+          role: m.role === "assistant" ? "assistant" : "user",
+          content: String(m.content || "").slice(0, 800),
+        })))
+        .concat([{ role: "user", content: mensaje }]);
+
+      const r = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + OPENAI_API_KEY,
+        },
+        body: JSON.stringify({
+          model: OPENAI_MODEL,
+          messages,
+          max_tokens: 300,
+          temperature: 0.4,
+        }),
+      });
+      if (!r.ok) {
+        logErr("openai", r.status, await r.text());
+        return send(res, 502, { error: "fallo del asistente" });
+      }
+      const data = await r.json();
+      const respuesta = data.choices?.[0]?.message?.content || "(sin respuesta)";
+      return send(res, 200, { respuesta });
     }
 
     return send(res, 404, { error: "no encontrado" });
   } catch (e) {
     if (e.message === "json") return send(res, 400, { error: "JSON inválido" });
     if (e.message === "grande") return send(res, 413, { error: "cuerpo demasiado grande" });
-    console.error(e);
+    logErr(e);
     return send(res, 500, { error: "error interno" });
   }
-});
+}
 
-server.listen(PORT, () => {
-  console.log(`API de NubeBanc escuchando en el puerto ${PORT}`);
-  console.log(`Libro mayor: ${LEDGER_URL}`);
-});
+/* =================== Arranque =================== */
+if (require.main === module) {
+  const server = http.createServer(handler);
+  setInterval(() => {
+    const ahora = Date.now();
+    for (const [t, s] of sessions) if (s.exp < ahora) sessions.delete(t);
+    for (const [k, a] of attempts) if (ahora - a.desde > 5 * 60_000) attempts.delete(k);
+  }, 60_000).unref();
+
+  server.listen(PORT, () => {
+    log(`API escuchando en :${PORT}`);
+    log(`Ledger: ${LEDGER_URL}`);
+    log(`Almacenamiento: ${USE_KV ? "Vercel KV" : "CSV local (" + USERS_CSV + ")"}`);
+    log(`IA: ${OPENAI_API_KEY ? "configurada" : "sin configurar"}`);
+  });
+
+  function shutdown(sig) {
+    log("Recibido", sig, "- cerrando…");
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(1), 5000).unref();
+  }
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
+}
+
+module.exports = handler;
