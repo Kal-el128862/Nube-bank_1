@@ -24,7 +24,6 @@ const LOGIN_MAX = 10;
 const USERS_CSV = process.env.USERS_CSV || path.join(__dirname, "usuarios.csv");
 const CSV_HEADER = "id,correo,numero,salt,hash,fecha\n";
 
-// Detectar si estamos en Vercel (KV disponible) o local (CSV)
 const USE_KV = Boolean(process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN);
 
 const DEMO = { user: "demo", password: "demo123", nombre: "Demo" };
@@ -218,6 +217,25 @@ async function ledger(path) {
   } finally { clearTimeout(timer); }
 }
 
+async function ledgerPost(path, body) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 2000);
+  try {
+    const headers = { "Content-Type": "application/json" };
+    if (LEDGER_TOKEN) headers["X-Ledger-Token"] = LEDGER_TOKEN;
+    const r = await fetch(LEDGER_URL + path, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: ctl.signal,
+    });
+    if (!r.ok) throw new Error("ledger " + r.status);
+    return { data: await r.json(), origen: "privada" };
+  } catch (e) {
+    return { data: null, origen: "respaldo", error: e.message };
+  } finally { clearTimeout(timer); }
+}
+
 /* =================== Sesión =================== */
 function nuevoToken(user) {
   const token = crypto.randomBytes(24).toString("hex");
@@ -280,14 +298,15 @@ async function handler(req, res) {
   if (req.method === "OPTIONS") return send(res, 204, {});
 
   try {
-    /* -------- health -------- */
     if (req.method === "GET" && p === "/api/health") {
       const l = await ledger("/health");
       const users = await readUsers();
+      const ledgerOk = l.origen === "privada";
       return send(res, 200, {
         status: "ok",
         api: "nube-publica",
-        ledger: l.origen === "privada" ? "conectado" : "sin conexion",
+        ledger: ledgerOk ? "conectado" : "sin conexion",
+        escritura: ledgerOk ? "habilitada" : "solo-lectura",
         ia: OPENAI_API_KEY ? "configurada" : "sin configurar",
         usuarios: users.length,
         almacenamiento: USE_KV ? "vercel-kv" : "csv-local",
@@ -295,7 +314,6 @@ async function handler(req, res) {
       });
     }
 
-    /* -------- registro -------- */
     if (req.method === "POST" && p === "/api/users") {
       if (rateLimit(ip, "register")) return send(res, 429, { error: "demasiados intentos" });
       const b = await readJson(req);
@@ -317,7 +335,6 @@ async function handler(req, res) {
       return send(res, 201, { ok: true, id: v.id });
     }
 
-    /* -------- descarga CSV (admin) -------- */
     if (req.method === "GET" && p === "/api/users/csv") {
       if (!ADMIN_TOKEN) return send(res, 503, { error: "descarga no configurada" });
       const t = (req.headers.authorization || "").replace(/^Bearer /, "");
@@ -331,7 +348,6 @@ async function handler(req, res) {
       return res.end(csv);
     }
 
-    /* -------- login -------- */
     if (req.method === "POST" && p === "/api/login") {
       if (rateLimit(ip, "login")) return send(res, 429, { error: "demasiados intentos" });
       const b = await readJson(req);
@@ -353,7 +369,6 @@ async function handler(req, res) {
       return send(res, 200, { token, nombre: found.id, expiraEnMin: 30 });
     }
 
-    /* -------- simulador -------- */
     if (req.method === "POST" && p === "/api/loan/simulate") {
       const b = await readJson(req);
       const monto = Number(b.monto), meses = Number(b.meses);
@@ -370,7 +385,6 @@ async function handler(req, res) {
       });
     }
 
-    /* -------- cuentas / movimientos -------- */
     if (req.method === "GET" && (p === "/api/accounts" || p === "/api/transactions")) {
       if (!autenticado(req)) return send(res, 401, { error: "no autenticado" });
       const clave = p === "/api/accounts" ? "accounts" : "transactions";
@@ -381,7 +395,25 @@ async function handler(req, res) {
       });
     }
 
-    /* -------- chat IA -------- */
+    if (req.method === "POST" && p === "/api/transactions") {
+      if (!autenticado(req)) return send(res, 401, { error: "no autenticado" });
+      const b = await readJson(req);
+
+      const concepto = String(b.concepto || "").trim();
+      const monto = Number(b.monto);
+      const fecha = b.fecha ? String(b.fecha) : new Date().toISOString().slice(0, 10);
+
+      if (!concepto) return send(res, 400, { error: "concepto obligatorio" });
+      if (!Number.isFinite(monto) || monto === 0) return send(res, 400, { error: "monto inválido" });
+      if (Math.abs(monto) > 1_000_000) return send(res, 400, { error: "monto fuera de rango" });
+
+      const l = await ledgerPost("/transactions", { concepto, monto, fecha });
+      if (l.origen === "privada") {
+        return send(res, 201, { ok: true, origen: "privada" });
+      }
+      return send(res, 503, { error: "libro mayor no disponible", origen: "respaldo" });
+    }
+
     if (req.method === "POST" && p === "/api/chat") {
       if (!OPENAI_API_KEY) return send(res, 503, { error: "asistente no configurado" });
       const b = await readJson(req);
@@ -394,7 +426,8 @@ async function handler(req, res) {
         "Responde en español, claro y breve (máx. 80 palabras).",
         "Funciones: simulador de crédito; acceso demo (demo/demo123);",
         "crear cuenta (correo, número, ID, contraseña ≥8 con letra y número);",
-        "panel con cuentas y movimientos; arquitectura híbrida (nube pública + privada).",
+        "panel con cuentas y movimientos; transferencias y operaciones;",
+        "arquitectura híbrida (nube pública + privada).",
         "No inventes funciones. No des consejos financieros reales.",
       ].join(" ");
 
