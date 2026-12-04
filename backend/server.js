@@ -9,7 +9,7 @@ const fs = require("fs");
 const path = require("path");
 
 /* =================== Configuración =================== */
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT) || 8080;
 const LEDGER_URL = (process.env.LEDGER_URL || "http://127.0.0.1:5001").replace(/\/+$/, "");
 const LEDGER_TOKEN = process.env.LEDGER_TOKEN || "";
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || "*";
